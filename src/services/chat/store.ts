@@ -12,6 +12,8 @@ import {
   useUploads,
 } from '../attachments.js'
 import { useSettings } from '../settings.js'
+import { maybeExtractMemory } from '../memory/extract.js'
+import { buildMemoryPrompt } from '../memory/prompt.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import * as db from './db.js'
 import {
@@ -26,6 +28,7 @@ import {
   applyEvent,
   canContinueReply,
   getContextRounds,
+  getReplyText,
   settleReply,
   toRequestMessages,
 } from './reply.js'
@@ -1021,11 +1024,14 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           initial.thinking ?? false,
           latestReminder
         )
+        const question = prepared.question.content
+        // 记忆库：把与本次提问相关的长期记忆拼进 system prompt；没有记忆时保持原生 system
+        const memoryPrompt = buildMemoryPrompt(question)
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
           {
             model: initial.model ?? MODEL,
-            system: SYSTEM_PROMPT,
+            system: memoryPrompt ? `${SYSTEM_PROMPT}\n\n${memoryPrompt}` : SYSTEM_PROMPT,
             messages,
             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
             safety_check: SAFETY_CHECK,
@@ -1057,6 +1063,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           }
         }
         reply = settleReply(reply, 'done', Date.now())
+        // 后台判断这一轮有没有值得长期记住的信息；不阻塞界面，失败静默
+        void maybeExtractMemory(sessionId, question, getReplyText(reply))
         break
       } catch (error) {
         if (controller.signal.aborted) {

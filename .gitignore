@@ -9,3 +9,7 @@ build/
 .env.*
 !.env.example
 tmp/
+
+# 本地网关：API Key 与附件原件不进版本库
+server/deepseek.key
+server/.files/

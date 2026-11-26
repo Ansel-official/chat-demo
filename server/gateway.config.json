@@ -1,0 +1,9 @@
+{
+  "port": 8809,
+  "host": "127.0.0.1",
+  "upstreamUrl": "http://127.0.0.1:8791/v1",
+  "upstreamKeyFile": "C:\\Users\\Administrator\\.dsh\\model-bridge\\key",
+  "nativeKeyFile": "server/deepseek.key",
+  "sendReasoningEffort": true,
+  "upstreamTimeoutMs": 300000
+}

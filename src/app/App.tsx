@@ -16,6 +16,8 @@ import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
 import { ensureApiKey } from '../components/settings/settingsDialogState.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
+import { MemoryDialog } from '../components/memory/MemoryDialog.js'
+import { initMemories } from '../services/memory/store.js'
 import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
 import { onUploadNotice } from '../services/attachments.js'
@@ -69,6 +71,8 @@ export const App = () => {
 
   useEffect(() => {
     void initChat()
+    // 记忆库与会话同时加载：首条消息发出前记忆已就绪
+    void initMemories()
     // 首次打开先在设置里输入 API Key
     ensureApiKey()
   }, [])
@@ -133,6 +137,7 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
+      <MemoryDialog />
       <Toast />
     </>
   )
