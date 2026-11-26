@@ -1,0 +1,46 @@
+name: CI
+
+# 原上游仓库用这个位置跑 GitHub Pages 部署。
+# 本分支的前端默认连本地兼容网关（127.0.0.1:8809），静态托管到 Pages 后
+# 访客浏览器里没有这个网关，部署产物无法工作，因此改为只做质量检查。
+# 需要在线 demo 时，用 CHAT_API_ORIGIN=https://api.deepseek.com 单独构建再部署。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check types
+        run: pnpm type
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
