@@ -380,8 +380,10 @@ const toOpenAI = (body) => {
     payload.max_tokens = body.max_tokens
   }
   if (config.sendReasoningEffort !== false) {
-    // thinking.enabled / disabled 映射为推理强度；none 关闭思考
-    payload.reasoning_effort = body.thinking?.type === 'enabled' ? 'high' : 'none'
+    // thinking 决定开关，output_config.effort 决定强度；关闭思考时统一发 none
+    const effort = body.output_config?.effort
+    payload.reasoning_effort =
+      body.thinking?.type === 'enabled' ? (typeof effort === 'string' ? effort : 'high') : 'none'
   }
   return { payload, warnings }
 }
@@ -719,6 +721,15 @@ const server = createServer(async (req, res) => {
       }
       if (MODE === 'native') {
         const raw = await readBody(req)
+        // 一行请求摘要，便于确认模型与推理强度是否按界面选择发出
+        try {
+          const meta = JSON.parse(raw.toString('utf8'))
+          log(
+            `messages model=${meta.model} effort=${meta.output_config?.effort ?? '-'} thinking=${meta.thinking?.type ?? '-'} tools=${(meta.tools ?? []).length}`
+          )
+        } catch {
+          // 非 JSON 请求体交给上游判断
+        }
         return await nativeForward(req, res, url, raw)
       }
       const body = await readJsonBody(req)

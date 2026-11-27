@@ -66,12 +66,27 @@ node server/smoke-test.mjs --search   # with web search
 
 ## Features
 
+- **Model and reasoning effort**: switch between `V4.1 Flash` and `V4 Pro` at the bottom of the composer and drag the slider to pick the effort (off / low / high / max). Each reply records the settings used, and regenerate or continue reuses them.
 - Multiple conversations with automatic titles, renaming, and deletion; edit prompts, regenerate replies, and switch between message branches.
 - Streaming replies, deep thinking, smart search, link reading, and source citations; stop generation or continue eligible replies.
 - Upload, paste, or drag and drop attachments; use voice input and read replies aloud. A live audio spectrum appears in the first row of the input area while recording on mobile.
 - Markdown, syntax highlighting, KaTeX math, and Mermaid diagrams.
 - Simplified Chinese and English, light and dark themes, mobile layouts, location settings, and chat history import and export.
 - **Long-term memory**: remembers your identity, preferences, and standing rules across conversations, maintained manually or extracted automatically.
+
+### How the two models differ
+
+The API restricts `deepseek-v4-pro`, so the app trims the request per model:
+
+| Capability | V4.1 Flash | V4 Pro |
+| --- | --- | --- |
+| Image input | ✅ | ❌ |
+| Web search / link reading | ✅ | ❌ |
+| Auto title | ✅ | ❌ (falls back to the first question) |
+| `latest_reminder` | ✅ | ❌ |
+| Effort levels | low / high / max | low / high / max |
+
+With V4 Pro selected, the search toggle becomes disabled and image attachments are rejected with a prompt to switch models.
 
 ## Data and storage
 

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { ChatModel, Effort } from './api/types.js'
 import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
 
@@ -7,14 +8,20 @@ export type Locale = 'zh-CN' | 'en-US'
 /** 主题偏好；默认跟随系统 */
 export type ThemePreference = 'light' | 'dark' | 'system'
 
-/** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态、记忆库开关 */
+/**
+ * 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、
+ * 模型与推理强度、智能搜索开关、侧边栏收起状态、记忆库开关
+ */
 type Settings = {
   apiKey: string | null
   locale: Locale
   themePreference: ThemePreference
   location: UserLocation | null
   ttsVoice: TtsVoice
-  thinking: boolean
+  /** 当前使用的模型 */
+  model: ChatModel
+  /** 推理强度；none 等于关闭思考 */
+  effort: Effort
   search: boolean
   siderCollapsed: boolean
   /** 启用记忆库：把相关记忆注入 system prompt */
@@ -29,7 +36,8 @@ const KEYS = {
   location: 'chat-demo:location',
   themePreference: 'chat-demo:theme-preference',
   ttsVoice: 'chat-demo:tts-voice',
-  thinking: 'chat-demo:thinking',
+  model: 'chat-demo:model',
+  effort: 'chat-demo:effort',
   search: 'chat-demo:search',
   siderCollapsed: 'chat-demo:sider-collapsed',
   memoryEnabled: 'chat-demo:memory-enabled',
@@ -96,14 +104,24 @@ const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide'
 /** 本地兼容网关不校验 Key：没有保存过 Key 时用占位值，界面不会一进来就要求配置 */
 const DEFAULT_API_KEY = 'local'
 
+const MODELS: ChatModel[] = ['deepseek-flash', 'deepseek-v4-pro']
+const EFFORTS: Effort[] = ['none', 'low', 'high', 'max']
+
+const initialModel = (): ChatModel =>
+  MODELS.includes(read(KEYS.model) as ChatModel) ? (read(KEYS.model) as ChatModel) : 'deepseek-flash'
+
+/** 默认「高」：开箱即用，又不至于每次都等很久 */
+const initialEffort = (): Effort =>
+  EFFORTS.includes(read(KEYS.effort) as Effort) ? (read(KEYS.effort) as Effort) : 'high'
+
 export const useSettings = create<Settings>(() => ({
   apiKey: read(KEYS.apiKey) ?? DEFAULT_API_KEY,
   locale: initialLocale(),
   location: initialLocation(),
   themePreference: initialThemePreference(),
   ttsVoice: initialTtsVoice(),
-  // 本地通道的上游模型默认开启思考，界面保持一致；改成官方 API 后这个开关照常生效
-  thinking: read(KEYS.thinking) !== 'false',
+  model: initialModel(),
+  effort: initialEffort(),
   search: read(KEYS.search) === 'true',
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
   // 记忆库默认开启，自动提取也默认开启；没有记忆时请求内容与原生 demo 一致
@@ -137,9 +155,14 @@ export const setApiKey = (apiKey: string | null) => {
   useSettings.setState({ apiKey })
 }
 
-export const setThinking = (thinking: boolean) => {
-  write(KEYS.thinking, String(thinking))
-  useSettings.setState({ thinking })
+export const setModel = (model: ChatModel) => {
+  write(KEYS.model, model)
+  useSettings.setState({ model })
+}
+
+export const setEffort = (effort: Effort) => {
+  write(KEYS.effort, effort)
+  useSettings.setState({ effort })
 }
 
 export const setSearch = (search: boolean) => {

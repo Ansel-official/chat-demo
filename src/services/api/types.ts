@@ -6,6 +6,12 @@
 
 export type ChatModel = 'deepseek-flash' | 'deepseek-v4-pro'
 
+/**
+ * 推理强度：none 关闭思考，low / high / max 逐级加深。
+ * 服务端的 medium、xhigh 都归到 high，ultra 归到 max，这里只保留四档给界面用。
+ */
+export type Effort = 'none' | 'low' | 'high' | 'max'
+
 // ---------- 响应：内容块 ----------
 
 /** 正文引用：服务端把模型的引用标记还原为来源，挂在对应文本块上 */
@@ -180,6 +186,8 @@ export type CreateMessageRequest = {
   tools: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
   safety_check: { level: 'high' }
   title?: { enabled: boolean }
+  /** 推理强度；关闭思考时省略，由 thinking.type 决定 */
+  output_config?: { effort: Effort }
 }
 
 // ---------- 响应：流式事件 ----------

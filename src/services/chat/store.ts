@@ -55,8 +55,14 @@ const FILE_RETRY_LIMIT = 2
 /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
 const FILE_RETRY_BASE_DELAY = 1000
 
-/** 阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。 */
-const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
+/**
+ * 服务端工具：阅读链接始终开启，智能搜索开关控制是否另行声明搜索工具（含边想边搜）。
+ * V4 Pro 不支持服务端工具，只能纯文本对话，此时不下发任何工具。
+ */
+const serverTools = (search: boolean, model: ChatModel): CreateMessageRequest['tools'] => {
+  if (!modelSupportsExtensions(model)) {
+    return []
+  }
   const tools: CreateMessageRequest['tools'] = [
     { type: 'deepseek_read_url', name: 'deepseek_read_url' },
   ]
@@ -65,6 +71,12 @@ const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
   }
   return tools
 }
+
+/**
+ * V4 Pro 是纯文本模型：服务端工具、自动标题、latest_reminder 都不支持，
+ * 这些扩展参数一律不下发，否则整条请求会被 400 拒绝。
+ */
+const modelSupportsExtensions = (model: ChatModel) => model !== 'deepseek-v4-pro'
 
 /** 允许自动补标题的请求；手动重命名后取消本轮标题写入，包含主动清空标题的情况。 */
 const titleRequests = new Set<AbortController>()
@@ -263,15 +275,16 @@ export const bindChatPersistence = () => {
   }
 }
 
-/** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
+/** 按当前设置创建回复：模型与推理强度取自输入框底部的选择，智能搜索控制 deepseek_web_search。 */
 const createReply = (): AssistantMessage => {
-  const { thinking, search } = useSettings.getState()
+  const { model, effort, search } = useSettings.getState()
   return {
     id: createId(),
     role: 'assistant',
     createdAt: Date.now(),
-    model: MODEL,
-    thinking,
+    model,
+    thinking: effort !== 'none',
+    effort,
     search,
     prefix: true,
     status: 'pending',
@@ -717,12 +730,13 @@ export const continueReply = (sessionId: string, messageId: string) => {
   ) {
     return
   }
-  const { thinking, search } = useSettings.getState()
+  const { effort, search } = useSettings.getState()
   const reply: AssistantMessage = {
     ...previous,
-    // 未记录请求配置的回复，续写时使用默认模型和当前开关。
+    // 未记录请求配置的回复，续写时使用默认模型和当前设置。
     model: previous.model ?? MODEL,
-    thinking: previous.thinking ?? thinking,
+    thinking: previous.thinking ?? effort !== 'none',
+    effort: previous.effort ?? effort,
     search: previous.search ?? search,
     status: 'pending',
     stopReason: undefined,
@@ -1010,6 +1024,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
       try {
         const prepared = await prepareFiles(sessionId, request, controller.signal)
         preparing = false
+        const question = prepared.question.content
+        const model = initial.model ?? MODEL
         // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
         const latestReminder = prepared.prefix
           ? prepared.prefix.latestReminder
@@ -1022,21 +1038,29 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           prepared.question,
           prepared.prefix,
           initial.thinking ?? false,
-          latestReminder
+          latestReminder,
+          // V4 Pro 是纯文本模型：去掉最新提醒、工具块与文件块
+          !modelSupportsExtensions(model)
         )
-        const question = prepared.question.content
         // 记忆库：把与本次提问相关的长期记忆拼进 system prompt；没有记忆时保持原生 system
         const memoryPrompt = buildMemoryPrompt(question)
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
           {
-            model: initial.model ?? MODEL,
+            model,
             system: memoryPrompt ? `${SYSTEM_PROMPT}\n\n${memoryPrompt}` : SYSTEM_PROMPT,
             messages,
             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
+            // 关闭思考时不下发 effort，交给 thinking.type 决定
+            ...(initial.thinking && initial.effort
+              ? { output_config: { effort: initial.effort } }
+              : {}),
             safety_check: SAFETY_CHECK,
-            tools: serverTools(initial.search ?? false),
-            ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
+            tools: serverTools(initial.search ?? false, model),
+            // V4 Pro 不支持标题生成，标题在结束后本地兜底
+            ...(titleRequests.has(controller) && modelSupportsExtensions(model)
+              ? { title: { enabled: true } }
+              : {}),
           },
           controller.signal
         )
@@ -1063,6 +1087,15 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           }
         }
         reply = settleReply(reply, 'done', Date.now())
+        // 不支持自动标题的模型：用首条提问兜底，避免列表里一直是「新对话」
+        if (titleRequests.has(controller) && !modelSupportsExtensions(model) && question.trim()) {
+          const plain = question.trim().replace(/\s+/g, ' ')
+          const fallback = plain.length > 24 ? `${plain.slice(0, 24)}…` : plain
+          updateSession(sessionId, (session) =>
+            session.title ? session : { ...session, title: fallback }
+          )
+          titleRequests.delete(controller)
+        }
         // 后台判断这一轮有没有值得长期记住的信息；不阻塞界面，失败静默
         void maybeExtractMemory(sessionId, question, getReplyText(reply))
         break
